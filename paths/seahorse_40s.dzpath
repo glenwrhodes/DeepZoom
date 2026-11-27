@@ -1,0 +1,17 @@
+# Deep Zoom example path - (c) 2026 Tiny Moosh Games Inc.
+#
+# 40 seconds: from the whole Mandelbrot set into Seahorse Valley, down to a
+# view 2e-25 high: magnified about 1.4e25 times, billions of times deeper
+# than plain double-precision arithmetic can go.
+# The colour period stretches from 24 to 160 iterations as the iteration
+# counts grow, which keeps the deep spirals smooth instead of grainy, and
+# the palette slowly turns.
+#
+# Render it for video (no window is shown):
+#   deepzoom --render paths/seahorse_40s.dzpath --out frames --size 1280x720 --fps 30 --ssaa 2
+
+deepzoom-path 1
+fractal mandelbrot
+palette ultra
+key time=0  re=-0.75 im=0 scale=2.8 iterations=auto period=24 offset=0
+key time=40 re=-0.743643887037158704752191506114774 im=0.131825904205311970493132056385139 scale=2e-25 iterations=auto period=160 offset=0.6

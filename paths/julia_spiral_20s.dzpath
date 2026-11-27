@@ -1,0 +1,13 @@
+# Deep Zoom example path - (c) 2026 Tiny Moosh Games Inc.
+#
+# 20 seconds into the Julia set for c = -0.7269 + 0.1889i, from the whole
+# set down to a spiral 2e-13 across.
+#
+#   deepzoom --render paths/julia_spiral_20s.dzpath --out julia_frames --size 1280x720 --fps 30 --ssaa 2
+
+deepzoom-path 1
+fractal julia
+julia -0.7269 0.1889
+palette electric
+key time=0  re=0 im=0 scale=3 iterations=auto period=12 offset=0
+key time=20 re=2.42719834638016607836119816050633e-01 im=5.37614286973976659373256487855055e-02 scale=2e-13 iterations=auto period=120 offset=0.5
