@@ -19,6 +19,8 @@ FractalRenderer::~FractalRenderer() {
     glDeleteVertexArrays(1, &vao_);
     glDeleteBuffers(1, &orbitBuffer_);
     glDeleteTextures(1, &orbitTex_);
+    glDeleteBuffers(1, &blaBuffer_);
+    glDeleteTextures(1, &blaTex_);
     glDeleteTextures(1, &paletteTex_);
     if (sampleFbo_) glDeleteFramebuffers(1, &sampleFbo_);
     if (sampleTex_) glDeleteTextures(1, &sampleTex_);
@@ -34,6 +36,8 @@ bool FractalRenderer::init(const GpuInfo& gpu, std::string& error) {
     glGenVertexArrays(1, &vao_);
     glGenBuffers(1, &orbitBuffer_);
     glGenTextures(1, &orbitTex_);
+    glGenBuffers(1, &blaBuffer_);
+    glGenTextures(1, &blaTex_);
     glGenTextures(1, &paletteTex_);
 
     glBindTexture(GL_TEXTURE_2D, paletteTex_);
@@ -52,8 +56,9 @@ bool FractalRenderer::init(const GpuInfo& gpu, std::string& error) {
 }
 
 int FractalRenderer::maxSupportedIterations() const {
-    // Julia needs two orbits of up to maxIter + 1 points each.
-    return std::max(1000, maxTexBuffer_ / 2 - 2);
+    // Orbits longer than the texture limit are truncated (pixels then rebase
+    // at the end), so the iteration count itself is not limited by it.
+    return kMaxIterations;
 }
 
 void FractalRenderer::uploadPalette(int index) {
@@ -106,13 +111,14 @@ void FractalRenderer::computeIterations(const Viewport& view, const FractalParam
     const int maxIter = std::min(params.maxIterations, maxSupportedIterations());
 
     // Upload the orbit(s) as float pairs. Floats are enough here: perturbation
-    // only needs the reference to relative precision; the dd-accurate part is
-    // the pixel offsets, which are tiny numbers that floats hold exactly.
+    // only needs the reference to relative precision; the 192-bit part is the
+    // pixel offsets, which are tiny numbers that floats hold well.
     const bool julia = params.type == FractalType::Julia;
     const auto& a = ref.orbit;
     const auto& b = ref.rebaseOrbit();
-    const size_t lenA = std::min(a.size(), static_cast<size_t>(maxIter) + 1);
-    const size_t lenB = julia ? std::min(b.size(), static_cast<size_t>(maxIter) + 1) : lenA;
+    const size_t texLimit = static_cast<size_t>(std::max(1024, maxTexBuffer_));
+    const size_t lenA = std::min(a.size(), julia ? texLimit / 2 : texLimit);
+    const size_t lenB = julia ? std::min(b.size(), texLimit / 2) : lenA;
     std::vector<float> data;
     data.reserve(2 * (lenA + (julia ? lenB : 0)));
     for (size_t i = 0; i < lenA; ++i) {
@@ -131,8 +137,39 @@ void FractalRenderer::computeIterations(const Viewport& view, const FractalParam
     glBindTexture(GL_TEXTURE_BUFFER, orbitTex_);
     glTexBuffer(GL_TEXTURE_BUFFER, GL_RG32F, orbitBuffer_);
 
+    // BLA table: levels concatenated, two RGBA32F texels per entry.
+    GLint blaBase[32] = {}, blaCount[32] = {};
+    int blaLevels = 0;
+    {
+        std::vector<float> bla;
+        const auto& levels = ref.bla.levels;
+        const bool fits = lenB == b.size() && 2 * ref.bla.entryCount() <= texLimit;
+        if (fits) {
+            int entries = 0;
+            for (size_t k = 0; k < levels.size() && k < 31; ++k) {
+                blaBase[k] = entries;
+                blaCount[k] = static_cast<GLint>(levels[k].size());
+                for (const BlaStep& st : levels[k]) {
+                    bla.insert(bla.end(), {static_cast<float>(st.ar), static_cast<float>(st.ai), static_cast<float>(st.br),
+                                           static_cast<float>(st.bi), static_cast<float>(st.r), 0.f, 0.f, 0.f});
+                }
+                entries += blaCount[k];
+                blaLevels = static_cast<int>(k) + 1;
+            }
+        }
+        if (bla.empty()) bla.assign(8, 0.f);  // a valid (unused) buffer
+        glBindBuffer(GL_TEXTURE_BUFFER, blaBuffer_);
+        glBufferData(GL_TEXTURE_BUFFER, static_cast<GLsizeiptr>(bla.size() * sizeof(float)), bla.data(), GL_STREAM_DRAW);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_BUFFER, blaTex_);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, blaBuffer_);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    lastBlaLevels_ = blaLevels;
+
     fractal_.use();
     glUniform1i(fractal_.uniform("u_orbit"), 0);
+    glUniform1i(fractal_.uniform("u_bla"), 2);
     glUniform1i(fractal_.uniform("u_orbitLen"), static_cast<GLint>(lenA));
     glUniform1i(fractal_.uniform("u_rebaseStart"), julia ? static_cast<GLint>(lenA) : 0);
     glUniform1i(fractal_.uniform("u_rebaseLen"), static_cast<GLint>(lenB));
@@ -141,14 +178,18 @@ void FractalRenderer::computeIterations(const Viewport& view, const FractalParam
     glUniform2f(fractal_.uniform("u_halfSize"), sampleW * 0.5f, sampleH * 0.5f);
     glUniform2f(fractal_.uniform("u_refOffsetPx"), static_cast<float>(ref.offsetPxX), static_cast<float>(ref.offsetPxY));
     glUniform1f(fractal_.uniform("u_pixelSize"), static_cast<float>(view.pixelSize(sampleH)));
-
+    glUniform1i(fractal_.uniform("u_blaLevels"), blaLevels);
+    glUniform1iv(fractal_.uniform("u_blaBase"), 32, blaBase);
+    glUniform1iv(fractal_.uniform("u_blaCount"), 32, blaCount);
     glBindFramebuffer(GL_FRAMEBUFFER, sampleFbo_);
     glViewport(0, 0, sampleW, sampleH);
     glBindVertexArray(vao_);
     glDisable(GL_BLEND);
 
     // Split into stripes so no single submission runs too long.
-    const double work = static_cast<double>(sampleW) * sampleH * maxIter;
+    // With BLA, cost no longer grows in step with the iteration limit, so
+    // the estimate caps it; heavy deep frames still get split.
+    const double work = static_cast<double>(sampleW) * sampleH * std::min(maxIter, 20000);
     const int stripes = std::clamp(static_cast<int>(std::ceil(work / stripeBudget_)), 1, sampleH);
     lastStripes_ = stripes;
     if (stripes == 1) {

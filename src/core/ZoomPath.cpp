@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Tiny Moosh Games Inc. All rights reserved.
 #include "core/ZoomPath.h"
 
+#include "core/ReferenceOrbit.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -84,8 +86,9 @@ PathFrame ZoomPath::sample(double t) const {
         return f;
     }
     if (t >= keys.back().time) {
-        PathFrame last = ZoomPath{type, juliaC, paletteIndex, {keys.back()}}.sample(0.0);
-        return last;
+        ZoomPath single = *this;
+        single.keys = {keys.back()};
+        return single.sample(0.0);
     }
 
     std::vector<double> times, logs;
@@ -117,8 +120,8 @@ PathFrame ZoomPath::sample(double t) const {
     } else {
         w = 1.0 - q;
     }
-    f.view.center.re = b.center.re + (a.center.re - b.center.re) * w;
-    f.view.center.im = b.center.im + (a.center.im - b.center.im) * w;
+    f.view.center.re = b.center.re + (a.center.re - b.center.re) * BigFixed(w);
+    f.view.center.im = b.center.im + (a.center.im - b.center.im) * BigFixed(w);
     f.view.scale = scale;
 
     if (a.iterations <= 0 && b.iterations <= 0) {
@@ -156,7 +159,11 @@ std::string ZoomPath::serialize() const {
     os << "deepzoom-path 1\n";
     os << "fractal " << fractalName(type) << "\n";
     if (type == FractalType::Julia) {
-        os << "julia " << formatDD(juliaC.re) << " " << formatDD(juliaC.im) << "\n";
+        os << "julia " << formatBig(juliaC.re) << " " << formatBig(juliaC.im) << "\n";
+    }
+    if (minibrot) {
+        os << "minibrot " << formatBig(minibrot->nucleus.re) << " " << formatBig(minibrot->nucleus.im) << " "
+           << minibrot->period << "\n";
     }
     const auto& pals = builtinPalettes();
     const int pi = std::clamp(paletteIndex, 0, static_cast<int>(pals.size()) - 1);
@@ -166,7 +173,7 @@ std::string ZoomPath::serialize() const {
         os << "key";
         std::snprintf(buf, sizeof(buf), " time=%.6g", k.time);
         os << buf;
-        os << " re=" << formatDD(k.center.re) << " im=" << formatDD(k.center.im);
+        os << " re=" << formatBig(k.center.re) << " im=" << formatBig(k.center.im);
         std::snprintf(buf, sizeof(buf), " scale=%.17g", k.scale);
         os << buf;
         if (k.iterations > 0) os << " iterations=" << k.iterations;
@@ -213,9 +220,18 @@ PathParseResult parseZoomPath(const std::string& text) {
         } else if (word == "julia") {
             std::string re, im;
             ls >> re >> im;
-            auto pr = parseDD(re), pim = parseDD(im);
+            auto pr = parseBig(re), pim = parseBig(im);
             if (!pr || !pim) return fail("julia needs two numbers");
             p.juliaC = {*pr, *pim};
+        } else if (word == "minibrot") {
+            std::string re, im, per;
+            ls >> re >> im >> per;
+            auto pr = parseBig(re), pim = parseBig(im);
+            double period = 0;
+            if (!pr || !pim || !parseDouble(per, period) || period < 1 || period > kMaxStoredOrbit ||
+                period != std::floor(period))
+                return fail("minibrot needs RE IM PERIOD (period 1.." + std::to_string(kMaxStoredOrbit) + ")");
+            p.minibrot = Minibrot{{*pr, *pim}, static_cast<int>(period)};
         } else if (word == "palette") {
             std::string name;
             ls >> name;
@@ -234,20 +250,21 @@ PathParseResult parseZoomPath(const std::string& text) {
                     if (!parseDouble(value, k.time) || k.time < 0) return fail("bad time '" + value + "'");
                     hasTime = true;
                 } else if (name == "re" || name == "im") {
-                    auto v = parseDD(value);
+                    auto v = parseBig(value);
                     if (!v) return fail("bad " + name + " '" + value + "'");
                     (name == "re" ? k.center.re : k.center.im) = *v;
                     (name == "re" ? hasRe : hasIm) = true;
                 } else if (name == "scale") {
                     if (!parseDouble(value, k.scale) || k.scale <= 0) return fail("bad scale '" + value + "'");
-                    if (k.scale < kMinScale || k.scale > kMaxScale) return fail("scale out of range (1e-27 .. 16)");
+                    if (k.scale < kMinScale || k.scale > kMaxScale) return fail("scale out of range (1e-32 .. 16)");
                     hasScale = true;
                 } else if (name == "iterations") {
                     if (value == "auto") {
                         k.iterations = 0;
                     } else {
                         double it;
-                        if (!parseDouble(value, it) || it < 1 || it > 1e7) return fail("bad iterations '" + value + "'");
+                        if (!parseDouble(value, it) || it < 1 || it > kMaxIterations)
+                            return fail("bad iterations '" + value + "'");
                         k.iterations = static_cast<int>(it);
                     }
                 } else if (name == "period") {

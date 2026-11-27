@@ -31,7 +31,7 @@ try {
     Expand-Archive -Path $Zip -DestinationPath $unzipped
     $exe = Join-Path $unzipped 'DeepZoom/deepzoom.exe'
     foreach ($f in 'DeepZoom/deepzoom.exe', 'DeepZoom/README.md', 'DeepZoom/paths/seahorse_40s.dzpath',
-                   'DeepZoom/paths/julia_spiral_20s.dzpath') {
+                   'DeepZoom/paths/julia_spiral_20s.dzpath', 'DeepZoom/paths/minibrot_1e32_36s.dzpath') {
         Report (Test-Path (Join-Path $unzipped $f)) "zip contains $f"
     }
 
@@ -48,7 +48,8 @@ try {
         $r = Run @('--check', '--no-gpu')
         Write-Host $r.Out.TrimEnd()
         Report ($r.Code -eq 0 -and $r.Out -match 'CHECK PASSED') '--check --no-gpu passes'
-        Report ($r.Out -match 'example zoom paths load: 2 ok') 'the packed example paths are found next to the exe'
+        $packed = @(Get-ChildItem (Join-Path $unzipped 'DeepZoom/paths') -Filter *.dzpath).Count
+        Report ($packed -gt 0 -and $r.Out -match "example zoom paths load: $packed ok") "the $packed packed example paths are found next to the exe and load"
 
         # --video with ffmpeg missing must stop with a clear message (no GPU needed).
         $savedPath = $env:PATH

@@ -35,8 +35,12 @@ is tested there, published as a new release, and becomes the latest download.
   with no banding. A second pass maps the counts through a looping colour
   gradient and averages supersamples in linear light. Five palettes: `ultra`,
   `fire`, `ice`, `electric`, `grey`.
-- **Deep zoom, to a view about 1e-27 high** (a magnification of about 10^27).
+- **Deep zoom, to a view 1e-32 high** (a magnification of about 3·10^32).
   Plain doubles turn into blocks at around 10^13.
+- **Minibrots at depth.** It finds the small copies of the Mandelbrot set hidden
+  deep in the boundary, and renders them even when their surroundings need
+  over a million iterations per pixel. The example path ends on one 9·10^-33
+  across.
 - **Zoom paths and video export.** Record keyframes in the window, or write a
   path file. Then render it off screen, straight to an H.264 MP4 through ffmpeg
   or to numbered PNG frames.
@@ -45,9 +49,11 @@ is tested there, published as a new release, and becomes the latest download.
 
 ## How the deep zoom works
 
-1. **Double-double numbers.** The view centre is stored as the unevaluated sum
-   of two doubles, giving about 32 significant digits (`src/core/DoubleDouble.*`).
-2. **Perturbation.** The CPU iterates one reference point at double-double
+1. **192-bit numbers.** The view centre, keyframes and reference orbits use
+   192-bit fixed point: a 32-bit integer part and 160 fraction bits, about 48
+   significant digits (`src/core/BigFixed.*`). One iteration costs about 60 ns
+   on the CPU.
+2. **Perturbation.** The CPU iterates one reference point at 192-bit
    precision. The GPU iterates only each pixel's *difference* from that
    reference: `dz' = 2·Z·dz + dz² + dc`. Those differences are tiny numbers that
    ordinary 32-bit floats hold perfectly well (`src/core/ReferenceOrbit.*`,
@@ -58,10 +64,27 @@ is tested there, published as a new release, and becomes the latest download.
    reference points. For Julia sets the rebase target is the critical orbit of
    the Julia constant.
 4. **Reference choice.** If the view centre escapes early, a grid of candidate
-   points is searched for the longest-lived orbit.
+   points is searched for the longest-lived orbit. Near a minibrot, the path
+   (or `--minibrot`) names its *nucleus* instead. That point's orbit returns to
+   exactly 0 every *p* iterations, so one period is stored and pixels rebase
+   cleanly once per period.
+5. **Bilinear approximation (BLA)** (Zhuoran, 2021). While a pixel's difference
+   is tiny, an iteration is linear to float precision: `dz' ≈ A·dz + B·dc`.
+   Linear steps compose, so the CPU builds a table of steps 1, 2, 4, 8, ...
+   iterations long, each with a radius it is valid in. The shader then jumps
+   thousands of iterations at a time (`src/core/Bla.*`). Near the period-8,007
+   minibrot in the example, a pixel needs up to 1.2 million iterations but only
+   a few dozen steps per period. On the CPU that is about 14 times faster than
+   iterating, and the GPU draws a 96×54 test image of it in 18 ms.
+6. **Finding minibrots** (`src/core/MinibrotFinder.*`). The ball method finds
+   the lowest period whose nucleus lies within a radius of a point. Newton's
+   method (192-bit values, double derivative) finds the nucleus. The
+   Munafo/Heiland-Allen estimate gives its size and rotation, which says how to
+   frame it.
 
 The shader only uses 32-bit floats, so it runs on GPUs without 64-bit shader
-support, integrated Intel chips included. The CPU renderer in
+support, integrated Intel chips included. That float range is what sets the
+1e-32 depth limit (see Limits). The CPU renderer in
 `src/core/CpuRenderer.*` runs the identical algorithm. Tests and `--check`
 use it as ground truth.
 
@@ -91,6 +114,7 @@ deepzoom --render paths/seahorse_40s.dzpath --video zoom.mp4 --size 1280x720 --f
 deepzoom --render paths/seahorse_40s.dzpath --out frames --size 1280x720 --fps 30 --ssaa 2
 deepzoom --still out.png --re -0.7436438870371587047521915061147 --im 0.1318259042053119704931320563851 --scale 1e-20
 deepzoom --still out.png --path paths/seahorse_40s.dzpath --at 30
+deepzoom --find-minibrot --re X --im Y --scale R   find a minibrot near a point, print path lines
 deepzoom --check                           self-test, then exit
 deepzoom --ui-test DIR                     scripted test of the window controls, screenshots to DIR
 deepzoom --help
@@ -99,7 +123,8 @@ deepzoom --help
 View options (for `--still` and the window): `--fractal mandelbrot|julia`,
 `--julia RE,IM`, `--re X`, `--im Y`, `--scale S` (height of the view),
 `--iterations N` (default: automatic for the depth), `--palette NAME`,
-`--period P` (iterations per palette cycle), `--offset O`. Options also accept
+`--period P` (iterations per palette cycle), `--offset O`,
+`--minibrot RE,IM,PERIOD` (use that nucleus as the reference). Options also accept
 `--name=value`, which is handy for negative numbers.
 
 ### No window, no screen capture
@@ -146,6 +171,28 @@ long render or redo a few frames.
 
 `paths/julia_spiral_20s.dzpath` is a shorter Julia set example.
 
+**The deepest example**, `paths/minibrot_1e32_36s.dzpath`, gives 1,081 frames
+(36 s at 30 fps). It zooms from the whole set to a complete minibrot of period
+8,007 next to the Seahorse point. The last frame is 2.7e-32 high, magnified
+1.1·10^32 times, which is as deep as the renderer goes. Its surroundings need up
+to 1.2 million iterations per pixel.
+
+```
+deepzoom --render paths/minibrot_1e32_36s.dzpath --video minibrot.mp4 --size 1280x720 --fps 30 --ssaa 2
+```
+
+It took **6 min 17 s** on the RTX 4090 (a 265 MB MP4). On the Intel Iris Xe,
+sampled frames took 2.6 to 7.7 s each, so roughly an hour for the whole path
+with `--ssaa 2`, or about a quarter of that with `--ssaa 1`.
+
+To make your own minibrot path, zoom in the window until a minibrot (or the
+spiral around one) is in view. Then give its position and the view's height to
+`--find-minibrot`. It prints the nucleus and a ready-to-paste path:
+
+```
+deepzoom --find-minibrot --re -0.743643887037158704752191506114774 --im 0.131825904205311970493132056385139 --scale 1e-30
+```
+
 ### Interactive controls
 
 | Input | Action |
@@ -171,12 +218,14 @@ the saved file to change the timing.
 ```
 deepzoom-path 1
 fractal mandelbrot              # or julia (then: julia RE IM)
+minibrot RE IM PERIOD           # optional: this nucleus is every frame's reference
 palette ultra
 key time=0  re=-0.75 im=0 scale=2.8 iterations=auto period=24 offset=0
 key time=40 re=-0.743643887037158704752191506114774 im=0.131825904205311970493132056385139 scale=2e-25 period=160 offset=0.6
 ```
 
-`re` and `im` are read at full double-double precision. Between keys:
+`re` and `im` are read at full 192-bit precision (up to about 48 digits).
+`iterations` can go up to 50 million. Between keys:
 - `log(scale)` follows a monotone cubic, so the zoom eases in and out at the
   ends and has no kinks or overshoot.
 - The centre moves in step with the zoom, so the next key's centre glides
@@ -198,18 +247,27 @@ of this.
 ## Tests
 
 - `deepzoom_tests` (doctest) covers:
-  - double-double arithmetic and lossless text round-trips
+  - double-double and 192-bit arithmetic and lossless text round-trips (45+ digits)
   - the pixel/complex mapping and zoom about the cursor
   - smooth colouring continuity
-  - perturbation against exact double-double iteration: Mandelbrot to 1e-25,
+  - perturbation against exact 192-bit iteration: Mandelbrot to 1e-31,
     Julia to 1e-20, with and without rebasing
+  - BLA:
+    - its composed steps
+    - images with BLA match exact iteration
+    - at the 1.2-million-iteration minibrot, BLA matches step-by-step
+      iteration and smooth pixels match exact 192-bit iteration to 1/100 pixel
+  - the minibrot finder, which recovers the period-8,007 nucleus to 40 digits
+    (checked against an independent 80-digit computation), and its size
+  - nucleus references, minibrot lines in paths, and the 1e-32 limit
   - palettes
   - zoom path parsing, interpolation and round-trips
   - command-line parsing and PNG output
 - `deepzoom --check` (also a CTest test):
   - creates a hidden context and reports the GPU
-  - renders five views and compares every GPU pixel with the CPU running the
-    same algorithm
+  - renders seven views and compares every GPU pixel with the CPU running the
+    same algorithm, including Seahorse Valley at 1e-31 and the period-8,007
+    minibrot at 2.7e-32 with 1.2 million iterations
   - checks the colour pass
 - `deepzoom --ui-test` (also a CTest test) drives the window's controls in a
   hidden window and saves screenshots.
@@ -230,14 +288,21 @@ renderer, 1e-2 px for float.
 
 ## Limits
 
-- **Depth.** About 1e-27, where the 32-digit double-double centre can no
-  longer tell neighbouring pixels apart. Going further would need
-  quad-double or arbitrary precision for the reference orbit.
-- **Minibrots at depth.** Near a minibrot of period p, escape times are
-  roughly p times the escape times in the full set. Framing a deep minibrot
-  (period in the tens of thousands) would need millions of iterations. Series
-  approximation or bilinear approximation, which skip most of those
-  iterations, are not implemented.
+- **Depth: 1e-32.** The GPU iterates pixel differences in 32-bit floats,
+  whose exponents end near 1e-38. At 1e-32, samples of a 1440-row
+  (720p with 2×2 supersampling) frame are about 7e-36 apart, still about 1,000
+  times above that floor. The 192-bit numbers would carry on to about 1e-45.
+  Going deeper needs either 64-bit floats on the GPU (slow or missing on
+  integrated chips) or floats with a separately stored exponent, which this
+  version does not have.
+- **Minibrots need a nucleus reference.** BLA works with any reference, but
+  around a deep minibrot the automatic reference (a long-lived point in view)
+  is much slower and less clean than the nucleus. Use the path's `minibrot`
+  line, `--minibrot`, or `--find-minibrot` to get one. The interactive window
+  does not look for minibrots by itself.
+- **Iterations around a minibrot** are about p times those of the
+  corresponding point of the whole set. `--find-minibrot` suggests 150·p.
+  Periods up to 4 million are accepted.
 - **Float error near the critical point.** A few percent of pixels whose
   orbits pass extremely close to 0 pick up float rounding errors. These
   pixels are always in areas that are already sub-pixel chaos, so on screen it
@@ -248,7 +313,7 @@ renderer, 1e-2 px for float.
 ```
 src/core/   maths, colouring, paths, options; no OpenGL (deepzoom_core)
 src/gfx/    GL loader, GPU context, renderer, shaders (deepzoom_gfx)
-src/app/    main, interactive window, --render/--still, --check, PNG writer threads
+src/app/    main, interactive window, --render/--still/--video, --check, --find-minibrot
 tests/      unit tests
 paths/      example zoom paths
 cmake/      dependency fetching, shader embedding

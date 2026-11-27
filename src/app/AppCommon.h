@@ -47,5 +47,6 @@ int runCheck(const Options& o);
 int runRender(const Options& o);
 int runStill(const Options& o);
 int runInteractive(const Options& o);
+int runFindMinibrot(const Options& o);
 
 }  // namespace dz

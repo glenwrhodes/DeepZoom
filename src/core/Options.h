@@ -11,7 +11,7 @@
 
 namespace dz {
 
-enum class Mode { Interactive, Render, Still, Check, UiTest, Help, Version };
+enum class Mode { Interactive, Render, Still, Check, UiTest, FindMinibrot, Help, Version };
 enum class GpuPreference { Auto, Discrete, Integrated };
 
 struct Options {
@@ -39,6 +39,8 @@ struct Options {
     std::optional<int> paletteIndex;
     std::optional<double> period;
     std::optional<double> offset;
+    std::optional<std::string> minibrotRe, minibrotIm;  // --minibrot RE,IM,PERIOD
+    int minibrotPeriod = 0;
 
     GpuPreference gpu = GpuPreference::Auto;
     bool noGpu = false;  // --check without the GPU part

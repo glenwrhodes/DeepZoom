@@ -15,11 +15,21 @@ FetchContent_Declare(glfw
     GIT_SHALLOW TRUE
 )
 
-# doctest 2.4.11: unit tests.
+# doctest 2.4.11 (unit tests) is a single header. Its own CMakeLists.txt asks
+# for CMake 3.0 compatibility, which CMake 4 refuses, so it is never run:
+# SOURCE_SUBDIR points at a folder with no CMakeLists.txt, which makes
+# FetchContent download the source only. The header target is defined here.
 FetchContent_Declare(doctest
     GIT_REPOSITORY https://github.com/doctest/doctest.git
     GIT_TAG v2.4.11
     GIT_SHALLOW TRUE
+    SOURCE_SUBDIR do-not-configure
 )
 
 FetchContent_MakeAvailable(glfw doctest)
+
+if(NOT TARGET doctest::doctest)
+    add_library(deepzoom_doctest INTERFACE)
+    target_include_directories(deepzoom_doctest SYSTEM INTERFACE ${doctest_SOURCE_DIR})
+    add_library(doctest::doctest ALIAS deepzoom_doctest)
+endif()

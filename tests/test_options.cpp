@@ -88,6 +88,24 @@ TEST_CASE("--name=value form") {
     CHECK(r.options.width == 640);
 }
 
+TEST_CASE("minibrot options") {
+    auto r = parse({"--still", "o.png", "--minibrot", "-0.7436438870371587047521915061147797782153,0.1318259042053119704931320563851406789730,8007"});
+    REQUIRE(r.ok);
+    CHECK(*r.options.minibrotRe == "-0.7436438870371587047521915061147797782153");
+    CHECK(r.options.minibrotPeriod == 8007);
+    CHECK_FALSE(parse({"--minibrot", "1,2"}).ok);
+    CHECK_FALSE(parse({"--minibrot", "1,2,0"}).ok);
+
+    r = parse({"--find-minibrot", "--re", "-0.7436", "--im", "0.1318", "--scale", "1e-5"});
+    REQUIRE(r.ok);
+    CHECK(r.options.mode == Mode::FindMinibrot);
+    CHECK_FALSE(parse({"--find-minibrot", "--re", "-0.7436"}).ok);  // needs --im too
+
+    CHECK(parse({"--scale", "1e-32"}).ok);   // the new depth limit
+    CHECK_FALSE(parse({"--scale", "9e-33"}).ok);
+    CHECK(parse({"--iterations", "50000000"}).ok);
+}
+
 TEST_CASE("check mode") {
     const auto r = parse({"--check", "--no-gpu"});
     REQUIRE(r.ok);

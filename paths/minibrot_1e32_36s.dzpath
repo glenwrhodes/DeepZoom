@@ -1,0 +1,25 @@
+# Deep Zoom example path - (c) 2026 Tiny Moosh Games Inc.
+#
+# 36 seconds from the whole Mandelbrot set to a complete copy of it hidden
+# beside the Seahorse point: the period-8007 minibrot, 8.9e-33 across. The
+# last frame is 2.7e-32 high, magnified about 1.1e32 times, as deep as this
+# renderer goes (its limit is 1e-32).
+#
+# Points around this minibrot need over a million iterations each. That is
+# affordable because every frame uses the minibrot's nucleus as the
+# perturbation reference (the "minibrot" line), with bilinear approximation
+# (BLA) skipping thousands of iterations at a time.
+#
+# The nucleus and the framing came from:
+#   deepzoom --find-minibrot --re -0.743643887037158704752191506114774 --im 0.131825904205311970493132056385139 --scale 1e-30
+#
+# Render it (no window is shown):
+#   deepzoom --render paths/minibrot_1e32_36s.dzpath --video minibrot.mp4 --size 1280x720 --fps 30 --ssaa 2
+
+deepzoom-path 1
+fractal mandelbrot
+palette ultra
+minibrot -0.74364388703715870475219150611477977821525620795011 0.13182590420531197049313205638514067897295227933061 8007
+key time=0  re=-0.75 im=0 scale=2.8 iterations=auto period=24 offset=0
+key time=30 re=-0.74364388703715870475219150611477420280128277360817 im=0.13182590420531197049313205638513694627815309421659 scale=3e-28 iterations=auto period=160 offset=0.4
+key time=36 re=-0.74364388703715870475219150611477420280128277360817 im=0.13182590420531197049313205638513694627815309421659 scale=2.68383e-32 iterations=1201050 period=192168 offset=1

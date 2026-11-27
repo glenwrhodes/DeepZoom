@@ -6,11 +6,13 @@
 //   deepzoom-path 1
 //   fractal mandelbrot              # or: julia
 //   julia -0.8 0.156                # Julia constant (julia only)
+//   minibrot RE IM PERIOD           # optional (mandelbrot): use this minibrot's
+//                                   # nucleus as the reference for every frame
 //   palette ultra
 //   key time=0 re=-0.75 im=0 scale=3 iterations=auto period=48 offset=0
 //   key time=40 re=-0.7436438870371587047521915061147 im=0.1318259042053119704931320563851 scale=1e-12
 //
-// re/im are decimal strings read at double-double precision (~32 digits).
+// re/im are decimal strings read at 192-bit precision (~48 digits).
 // iterations, period and offset are optional (defaults: auto, 48, 0).
 //
 // Interpolation:
@@ -24,6 +26,7 @@
 #include "core/Fractal.h"
 #include "core/Palette.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,7 +34,7 @@ namespace dz {
 
 struct Keyframe {
     double time = 0.0;  // seconds
-    ddComplex center{dd(-0.75), dd(0.0)};
+    BigComplex center{BigFixed(-0.75), BigFixed(0.0)};
     double scale = 3.0;
     int iterations = 0;  // 0 = automatic for the scale
     double period = 48.0;
@@ -46,7 +49,8 @@ struct PathFrame {
 
 struct ZoomPath {
     FractalType type = FractalType::Mandelbrot;
-    ddComplex juliaC{dd(-0.8), dd(0.156)};
+    BigComplex juliaC{BigFixed(-0.8), BigFixed(0.156)};
+    std::optional<Minibrot> minibrot;
     int paletteIndex = 0;
     std::vector<Keyframe> keys;
 

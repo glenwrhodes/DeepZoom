@@ -1,13 +1,14 @@
 // Deep Zoom - --check: self-test without showing a window.
 // Copyright (c) 2026 Tiny Moosh Games Inc. All rights reserved.
 //
-// CPU part: double-double precision, example paths, perturbation vs direct
-// iteration. GPU part (skipped with --no-gpu): creates a hidden OpenGL
+// CPU part: 192-bit precision, the minibrot finder, example paths,
+// perturbation vs direct iteration. GPU part (skipped with --no-gpu): creates a hidden OpenGL
 // context, reports which GPU it landed on, compiles the shaders, renders
 // several views and compares every pixel with the CPU running the same
 // algorithm, then checks the colour pass.
 #include "app/AppCommon.h"
 #include "core/CpuRenderer.h"
+#include "core/MinibrotFinder.h"
 #include "gfx/FractalRenderer.h"
 
 #include <algorithm>
@@ -107,7 +108,7 @@ Viewport boundaryView(Viewport v, const FractalParams& p, double targetScale) {
         double best = -1;
         for (int y = 0; y < n; ++y)
             for (int x = 0; x < n; ++x) {
-                const double nu = iterateDirectDD(v.pixelToComplex(x, y, n, n), p);
+                const double nu = iterateDirect(v.pixelToComplex(x, y, n, n), p);
                 if (nu > best) { best = nu; bx = x; by = y; }
             }
         v.center = v.pixelToComplex(bx, by, n, n);
@@ -123,19 +124,32 @@ struct TestView {
 
 std::vector<TestView> testViews() {
     std::vector<TestView> views;
-    const ddComplex seahorse{*parseDD("-0.743643887037158704752191506114774"),
-                             *parseDD("0.131825904205311970493132056385139")};
+    const BigComplex seahorse{*parseBig("-0.743643887037158704752191506114774"),
+                             *parseBig("0.131825904205311970493132056385139")};
 
     Scene s = defaultScene(FractalType::Mandelbrot);
     views.push_back({"whole Mandelbrot set", s});
 
-    for (double scale : {1e-12, 1e-24}) {
+    for (double scale : {1e-12, 1e-24, 1e-31}) {
         s = defaultScene(FractalType::Mandelbrot);
         s.view.center = seahorse;
         s.view.scale = scale;
         s.params.maxIterations = autoIterations(scale);
         char name[64];
         std::snprintf(name, sizeof(name), "Seahorse Valley at scale %.0e", scale);
+        views.push_back({name, s});
+    }
+
+    // The period-8007 minibrot next to the Seahorse point, framed like the
+    // whole set: 1.2 million iterations, only feasible with BLA.
+    if (const auto mb = findMinibrot(seahorse, 1e-30, 20000)) {
+        s = defaultScene(FractalType::Mandelbrot);
+        s.view.center = mb->frameCenter;
+        s.view.scale = mb->frameScale;
+        s.params.maxIterations = mb->suggestedIterations;
+        s.params.minibrot = mb->minibrot;
+        char name[96];
+        std::snprintf(name, sizeof(name), "period-%d minibrot at scale %.1e", mb->minibrot.period, mb->frameScale);
         views.push_back({name, s});
     }
 
@@ -159,9 +173,21 @@ int runCheck(const Options& o) {
         const dd tiny = (dd(1.0) + dd(1e-25)) - dd(1.0);
         c.report(std::abs(tiny.toDouble() - 1e-25) < 1e-40,
                  "double-double keeps 1 + 1e-25 (plain double gives " + std::to_string((1.0 + 1e-25) - 1.0) + ")");
-        const auto v = parseDD("-7.436438870371587047521915061148e-01");
-        c.report(v && formatDD(*v, 31) == "-7.436438870371587047521915061148e-01",
-                 "31-digit coordinates survive text -> number -> text");
+        const BigFixed tiny192 = (BigFixed(1.0) + *parseBig("1e-45")) - BigFixed(1.0);
+        c.report(std::abs(tiny192.toDouble() / 1e-45 - 1.0) < 1e-3, "192-bit fixed point keeps 1 + 1e-45");
+        const char* text = "-0.743643887037158704752191506114773598521428345";
+        const auto v = parseBig(text);
+        c.report(v && formatBig(*v, 45) == text, "45-digit coordinates survive text -> number -> text");
+    }
+    {
+        const auto t0 = Clock::now();
+        const BigComplex seahorse{*parseBig("-0.743643887037158704752191506114774"),
+                                  *parseBig("0.131825904205311970493132056385139")};
+        const auto mb = findMinibrot(seahorse, 1e-30, 20000);
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "minibrot finder: period %d, size %.3g, next to the Seahorse point (%.0f ms)",
+                      mb ? mb->minibrot.period : 0, mb ? mb->size : 0.0, msSince(t0));
+        c.report(mb && mb->minibrot.period == 8007 && mb->size > 8.9e-33 && mb->size < 9.0e-33, buf);
     }
     {
         namespace fs = std::filesystem;
@@ -186,8 +212,8 @@ int runCheck(const Options& o) {
     {
         const auto t0 = Clock::now();
         Scene s = defaultScene(FractalType::Mandelbrot);
-        s.view.center = {*parseDD("-0.743643887037158704752191506114774"),
-                         *parseDD("0.131825904205311970493132056385139")};
+        s.view.center = {*parseBig("-0.743643887037158704752191506114774"),
+                         *parseBig("0.131825904205311970493132056385139")};
         s.view.scale = 1e-20;
         s.params.maxIterations = autoIterations(s.view.scale);
         const int w = 24, h = 14;
@@ -197,11 +223,11 @@ int runCheck(const Options& o) {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
                 exact[static_cast<size_t>(y) * w + x] =
-                    static_cast<float>(iterateDirectDD(s.view.pixelToComplex(x, y, w, h), s.params));
+                    static_cast<float>(iterateDirect(s.view.pixelToComplex(x, y, w, h), s.params));
         const Match m = compareNu(dbl, exact);
         char buf[200];
         std::snprintf(buf, sizeof(buf),
-                      "perturbation matches exact double-double iteration at scale 1e-20: median error %.2g "
+                      "perturbation matches exact 192-bit iteration at scale 1e-20: median error %.2g "
                       "iterations (%.0f ms)",
                       m.median, msSince(t0));
         c.report(m.median < 0.01, buf);
@@ -249,7 +275,7 @@ int runCheck(const Options& o) {
 
                 // Colour pass and read-back.
                 Scene s = defaultScene(FractalType::Mandelbrot);
-                s.view.center = {dd(-0.7453), dd(0.1127)};
+                s.view.center = {BigFixed(-0.7453), BigFixed(0.1127)};
                 s.view.scale = 0.01;
                 s.params.maxIterations = 1000;
                 const Reference ref = buildReference(s.view, s.params, 320, 180);

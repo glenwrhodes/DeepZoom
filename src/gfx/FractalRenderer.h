@@ -44,7 +44,7 @@ public:
     // The last computed iteration counts, top row first (for --check).
     std::vector<float> readIterations() const;
 
-    // The orbit texture's size limit caps the iteration count.
+    // Highest iteration count accepted (BLA makes millions practical).
     int maxSupportedIterations() const;
 
     // Work per GPU submission (pixels x iterations). Frames bigger than this
@@ -52,6 +52,7 @@ public:
     // for Windows to reset the driver.
     void setStripeBudget(double pixelIterations) { stripeBudget_ = pixelIterations; }
     int lastStripeCount() const { return lastStripes_; }
+    int lastBlaLevels() const { return lastBlaLevels_; }
 
 private:
     void ensureSampleTarget(int w, int h);
@@ -62,6 +63,8 @@ private:
     ShaderProgram colour_;
     GLuint vao_ = 0;
     GLuint orbitBuffer_ = 0, orbitTex_ = 0;
+    GLuint blaBuffer_ = 0, blaTex_ = 0;
+    int lastBlaLevels_ = 0;
     GLuint paletteTex_ = 0;
     int paletteIndex_ = -1;
     GLuint sampleTex_ = 0, sampleFbo_ = 0;

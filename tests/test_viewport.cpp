@@ -21,20 +21,20 @@ TEST_CASE("pixel mapping: centre, corners, y up") {
     CHECK(dim == -0.5);
 
     // Odd size: the middle pixel is the centre.
-    const ddComplex c = v.pixelToComplex(2, 1, 5, 3);
+    const BigComplex c = v.pixelToComplex(2, 1, 5, 3);
     CHECK(c.re.toDouble() == doctest::Approx(1.0));
     CHECK(c.im.toDouble() == doctest::Approx(2.0));
 }
 
 TEST_CASE("zoom about a pixel keeps that point fixed, even at depth") {
     Viewport v;
-    v.center = {*parseDD("-0.743643887037158704752191506114774"), *parseDD("0.131825904205311970493132056385139")};
+    v.center = {*parseBig("-0.743643887037158704752191506114774"), *parseBig("0.131825904205311970493132056385139")};
     v.scale = 1e-20;
     const int w = 640, h = 360;
-    const ddComplex before = v.pixelToComplex(100, 50, w, h);
+    const BigComplex before = v.pixelToComplex(100, 50, w, h);
     v.zoomAbout(100, 50, w, h, 0.5);
     CHECK(v.scale == doctest::Approx(5e-21));
-    const ddComplex after = v.pixelToComplex(100, 50, w, h);
+    const BigComplex after = v.pixelToComplex(100, 50, w, h);
     // The point under the cursor moved by much less than a pixel.
     const double ps = v.pixelSize(h);
     CHECK(std::abs((after.re - before.re).toDouble()) < 1e-6 * ps);
@@ -43,7 +43,7 @@ TEST_CASE("zoom about a pixel keeps that point fixed, even at depth") {
 
 TEST_CASE("zoom is clamped") {
     Viewport v;
-    v.scale = 2e-27;
+    v.scale = 2e-32;
     v.zoomAbout(0, 0, 10, 10, 0.01);
     CHECK(v.scale == kMinScale);
     v.zoomAbout(0, 0, 10, 10, 1e40);

@@ -157,12 +157,12 @@ public:
                     break;
                 }
                 savedMandelbrot_ = scene_;
-                const ddComplex c = scene_.view.pixelToComplex(cursorX_, cursorY_, fbW_, fbH_);
+                const BigComplex c = scene_.view.pixelToComplex(cursorX_, cursorY_, fbW_, fbH_);
                 const ColorSettings colour = scene_.color;
                 scene_ = defaultScene(FractalType::Julia);
                 scene_.params.juliaC = c;
                 scene_.color = colour;
-                std::printf("Julia set for c = %s %s i\n", formatDD(c.re, 17).c_str(), formatDD(c.im, 17).c_str());
+                std::printf("Julia set for c = %s %s i\n", formatBig(c.re, 17).c_str(), formatBig(c.im, 17).c_str());
                 fractalChanged();
                 break;
             }
@@ -203,7 +203,7 @@ public:
             case GLFW_KEY_V: togglePlayback(); break;
             case GLFW_KEY_R: {
                 const ColorSettings colour = scene_.color;
-                const ddComplex c = scene_.params.juliaC;
+                const BigComplex c = scene_.params.juliaC;
                 scene_ = defaultScene(scene_.params.type);
                 scene_.params.juliaC = c;
                 scene_.color = colour;
@@ -375,15 +375,15 @@ public:
 
         // Zoom 30 notches toward Seahorse Valley (detail at every depth);
         // the point under the cursor must stay put.
-        const ddComplex seahorse{*parseDD("-0.743643887037158704752191506114774"),
-                                 *parseDD("0.131825904205311970493132056385139")};
+        const BigComplex seahorse{*parseBig("-0.743643887037158704752191506114774"),
+                                 *parseBig("0.131825904205311970493132056385139")};
         const double ps0 = scene_.view.pixelSize(fbH_);
         const double cx = (seahorse.re - scene_.view.center.re).toDouble() / ps0 + fbW_ * 0.5 - 0.5;
         const double cy = fbH_ * 0.5 - 0.5 - (seahorse.im - scene_.view.center.im).toDouble() / ps0;
-        const ddComplex anchor = scene_.view.pixelToComplex(cx, cy, fbW_, fbH_);
+        const BigComplex anchor = scene_.view.pixelToComplex(cx, cy, fbW_, fbH_);
         const double scale0 = scene_.view.scale;
         for (int i = 0; i < 30; ++i) zoomAt(cx, cy, 1.0);
-        const ddComplex after = scene_.view.pixelToComplex(cx, cy, fbW_, fbH_);
+        const BigComplex after = scene_.view.pixelToComplex(cx, cy, fbW_, fbH_);
         const double drift = std::hypot((after.re - anchor.re).toDouble(), (after.im - anchor.im).toDouble()) /
                              scene_.view.pixelSize(fbH_);
         expect(std::abs(scene_.view.scale / scale0 - std::pow(0.8, 30)) < 1e-9,
@@ -395,7 +395,7 @@ public:
         shot("02_zoomed");
 
         // Drag 100 px right: the view centre moves 100 px left.
-        const dd re0 = scene_.view.center.re;
+        const BigFixed re0 = scene_.view.center.re;
         dragStart(400, 300);
         cursorMoved(450, 300);
         cursorMoved(500, 300);
@@ -447,7 +447,7 @@ public:
         const double jx = std::round((-0.7269 - scene_.view.center.re.toDouble()) / ps1 + fbW_ * 0.5 - 0.5);
         const double jy = std::round(fbH_ * 0.5 - 0.5 - (0.1889 - scene_.view.center.im.toDouble()) / ps1);
         cursorMoved(jx, jy);
-        const ddComplex picked = scene_.view.pixelToComplex(jx, jy, fbW_, fbH_);
+        const BigComplex picked = scene_.view.pixelToComplex(jx, jy, fbW_, fbH_);
         key(GLFW_KEY_J, 0);
         expect(scene_.params.type == FractalType::Julia && scene_.params.juliaC.re == picked.re &&
                    scene_.params.juliaC.im == picked.im,

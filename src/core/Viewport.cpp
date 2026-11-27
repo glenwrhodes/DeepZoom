@@ -20,10 +20,10 @@ void Viewport::pixelOffset(double px, double py, int widthPx, int heightPx, doub
     dim = (heightPx * 0.5 - py - 0.5) * ps;
 }
 
-ddComplex Viewport::pixelToComplex(double px, double py, int widthPx, int heightPx) const {
+BigComplex Viewport::pixelToComplex(double px, double py, int widthPx, int heightPx) const {
     double dre, dim;
     pixelOffset(px, py, widthPx, heightPx, dre, dim);
-    return {center.re + dd(dre), center.im + dd(dim)};
+    return {center.re + BigFixed(dre), center.im + BigFixed(dim)};
 }
 
 void Viewport::zoomAbout(double px, double py, int widthPx, int heightPx, double factor) {
@@ -33,15 +33,15 @@ void Viewport::zoomAbout(double px, double py, int widthPx, int heightPx, double
     //                                                    = center + offset * (1 - k)
     double dre, dim;
     pixelOffset(px, py, widthPx, heightPx, dre, dim);
-    center.re += dd(dre * (1.0 - k));
-    center.im += dd(dim * (1.0 - k));
+    center.re += BigFixed(dre * (1.0 - k));
+    center.im += BigFixed(dim * (1.0 - k));
     scale = newScale;
 }
 
 void Viewport::panPixels(double dx, double dy, int heightPx) {
     const double ps = pixelSize(heightPx);
-    center.re -= dd(dx * ps);
-    center.im += dd(dy * ps);
+    center.re -= BigFixed(dx * ps);
+    center.im += BigFixed(dy * ps);
 }
 
 }  // namespace dz

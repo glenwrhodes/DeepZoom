@@ -38,12 +38,16 @@ std::string usageText() {
         "  deepzoom --still OUT.png [view options | --path FILE --at SECONDS] [--size WxH] [--ssaa N]\n"
         "                                            render one image (no window shown)\n"
         "  deepzoom --check [--no-gpu]               self-test without showing a window, then exit\n"
+        "  deepzoom --find-minibrot --re X --im Y --scale S\n"
+        "                                            find the lowest-period minibrot within S of the point\n"
+        "                                            and print path lines that zoom to it\n"
         "  deepzoom --ui-test DIR                    test the interactive controls in a hidden window,\n"
         "                                            saving screenshots to DIR\n"
         "  deepzoom --version | --help\n"
         "\n"
         "View options:\n"
-        "  --fractal mandelbrot|julia   --julia RE,IM     --re X --im Y --scale S\n"
+        "  --fractal mandelbrot|julia   --julia RE,IM     --re X --im Y --scale S (1e-32 .. 16)\n"
+        "  --minibrot RE,IM,PERIOD      use that minibrot nucleus as the reference point\n"
         "  --iterations N   --palette ultra|fire|ice|electric|grey   --period P   --offset O\n"
         "\n"
         "Other:\n"
@@ -90,6 +94,18 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
             o.mode = Mode::Version;
         } else if (a == "--check") {
             o.mode = Mode::Check;
+        } else if (a == "--find-minibrot") {
+            o.mode = Mode::FindMinibrot;
+        } else if (a == "--minibrot") {
+            if (!next(v)) return fail("--minibrot needs RE,IM,PERIOD");
+            const auto c1 = v.find(','), c2 = v.find(',', c1 == std::string::npos ? c1 : c1 + 1);
+            int period = 0;
+            if (c1 == std::string::npos || c2 == std::string::npos || !parseBig(v.substr(0, c1)) ||
+                !parseBig(v.substr(c1 + 1, c2 - c1 - 1)) || !toInt(v.substr(c2 + 1), period) || period < 1)
+                return fail("--minibrot must look like RE,IM,PERIOD");
+            o.minibrotRe = v.substr(0, c1);
+            o.minibrotIm = v.substr(c1 + 1, c2 - c1 - 1);
+            o.minibrotPeriod = period;
         } else if (a == "--ui-test") {
             if (!next(v)) return fail("--ui-test needs an output directory");
             o.mode = Mode::UiTest;
@@ -148,15 +164,15 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
             if (!next(v) || !toDouble(v, t) || t < 0) return fail("--at needs a time in seconds");
             o.atTime = t;
         } else if (a == "--re") {
-            if (!next(v) || !parseDD(v)) return fail("--re needs a number");
+            if (!next(v) || !parseBig(v)) return fail("--re needs a number");
             o.re = v;
         } else if (a == "--im") {
-            if (!next(v) || !parseDD(v)) return fail("--im needs a number");
+            if (!next(v) || !parseBig(v)) return fail("--im needs a number");
             o.im = v;
         } else if (a == "--scale") {
             double s;
             if (!next(v) || !toDouble(v, s) || s < kMinScale || s > kMaxScale)
-                return fail("--scale must be between 1e-27 and 16");
+                return fail("--scale must be between 1e-32 and 16");
             o.scale = s;
         } else if (a == "--fractal") {
             FractalType t;
@@ -165,14 +181,14 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
         } else if (a == "--julia") {
             if (!next(v)) return fail("--julia needs RE,IM");
             const auto comma = v.find(',');
-            if (comma == std::string::npos || !parseDD(v.substr(0, comma)) || !parseDD(v.substr(comma + 1)))
+            if (comma == std::string::npos || !parseBig(v.substr(0, comma)) || !parseBig(v.substr(comma + 1)))
                 return fail("--julia must look like -0.8,0.156");
             o.juliaRe = v.substr(0, comma);
             o.juliaIm = v.substr(comma + 1);
             if (!o.fractal) o.fractal = FractalType::Julia;
         } else if (a == "--iterations") {
             int n;
-            if (!next(v) || !toInt(v, n) || n < 1 || n > 10000000) return fail("--iterations must be 1..10000000");
+            if (!next(v) || !toInt(v, n) || n < 1 || n > kMaxIterations) return fail("--iterations must be 1..50000000");
             o.iterations = n;
         } else if (a == "--palette") {
             if (!next(v)) return fail("--palette needs a name");
@@ -204,6 +220,8 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
     if (!o.videoFile.empty() && (o.width % 2 != 0 || o.height % 2 != 0))
         return fail("--video needs an even width and height (H.264 video), e.g. --size 1280x720");
     if (o.atTime && o.pathFile.empty()) return fail("--at needs --path");
+    if (o.mode == Mode::FindMinibrot && (!o.re || !o.im))
+        return fail("--find-minibrot needs --re and --im (and --scale as the search radius)");
     r.ok = true;
     return r;
 }

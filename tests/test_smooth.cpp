@@ -21,12 +21,12 @@ TEST_CASE("smooth colouring is continuous: no bands at iteration boundaries") {
     p.maxIterations = 10000;
     int integerJumps = 0;
     double maxStep = 0.0;
-    double prevNu = iterateDirectDD({dd(0.3), dd(0.0)}, p);
+    double prevNu = iterateDirect({dd(0.3), dd(0.0)}, p);
     int prevN = static_cast<int>(std::ceil(prevNu));
     const int steps = 4000;
     for (int i = 1; i <= steps; ++i) {
         const double c = 0.3 + 1.7 * i / steps;
-        const double nu = iterateDirectDD({dd(c), dd(0.0)}, p);
+        const double nu = iterateDirect({dd(c), dd(0.0)}, p);
         REQUIRE(nu > 0);
         const int n = static_cast<int>(std::ceil(nu));
         if (n != prevN) ++integerJumps;

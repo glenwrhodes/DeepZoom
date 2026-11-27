@@ -50,13 +50,13 @@ TruthRange exactRange(const Viewport& v, const FractalParams& p, int w, int h, d
     parallelRows(h, [&](int y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            const ddComplex c0 = v.pixelToComplex(x, y, w, h);
+            const BigComplex c0 = v.pixelToComplex(x, y, w, h);
             float lo = 1e30f, hi = -1e30f;
             bool any = false, all = true;
             for (int jy = -1; jy <= 1; ++jy)
                 for (int jx = -1; jx <= 1; ++jx) {
-                    const ddComplex c{c0.re + dd(jx * jitterPx * ps), c0.im + dd(jy * jitterPx * ps)};
-                    const float nu = static_cast<float>(iterateDirectDD(c, p));
+                    const BigComplex c{c0.re + dd(jx * jitterPx * ps), c0.im + dd(jy * jitterPx * ps)};
+                    const float nu = static_cast<float>(iterateDirect(c, p));
                     if (jx == 0 && jy == 0) t.center[i] = nu;
                     if (nu < 0) { any = true; continue; }
                     all = false;
@@ -98,10 +98,15 @@ Viewport findBoundaryView(Viewport v, const FractalParams& p, double targetScale
     while (v.scale > targetScale) {
         int bestX = w / 2, bestY = h / 2;
         float best = -1;
+        std::vector<float> nu(static_cast<size_t>(w) * h);
+        parallelRows(h, [&](int y) {
+            for (int x = 0; x < w; ++x)
+                nu[static_cast<size_t>(y) * w + x] = static_cast<float>(iterateDirect(v.pixelToComplex(x, y, w, h), p));
+        });
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
-                const float nu = static_cast<float>(iterateDirectDD(v.pixelToComplex(x, y, w, h), p));
-                if (nu > best) { best = nu; bestX = x; bestY = y; }
+                const float val = nu[static_cast<size_t>(y) * w + x];
+                if (val > best) { best = val; bestX = x; bestY = y; }
             }
         v.center = v.pixelToComplex(bestX, bestY, w, h);
         v.scale = std::max(targetScale, v.scale / 20.0);
@@ -138,9 +143,11 @@ Comparison compare(const Viewport& v, const FractalParams& p, int w, int h) {
     // Never ask for more than double-double itself resolves (~1e-31 absolute).
     const TruthRange tight = exactRange(v, p, w, h, std::max(1e-7, 1e-30 / v.pixelSize(h)));
     const TruthRange loose = exactRange(v, p, w, h, 1e-2);
-    const auto dbl = renderSmoothIterations(v, p, ref, w, h, Precision::Double);
-    const auto flt = renderSmoothIterations(v, p, ref, w, h, Precision::Float);
-    const auto fltNoRebase = renderSmoothIterations(v, p, ref, w, h, Precision::Float, false);
+    // Plain perturbation here (BLA off); BLA is tested in test_deep.cpp.
+    const PerturbOptions plain{true, false};
+    const auto dbl = renderSmoothIterations(v, p, ref, w, h, Precision::Double, plain);
+    const auto flt = renderSmoothIterations(v, p, ref, w, h, Precision::Float, plain);
+    const auto fltNoRebase = renderSmoothIterations(v, p, ref, w, h, Precision::Float, PerturbOptions{false, false});
     Comparison c{agreement(dbl, tight, 1e-3), agreement(flt, loose, 1e-2), agreement(fltNoRebase, loose, 1e-2),
                  medianError(flt, tight.center), escapedCount(tight)};
     MESSAGE("scale " << v.scale << ": double " << c.doubleAgreement << ", float " << c.floatAgreement
@@ -196,7 +203,7 @@ TEST_CASE("perturbation matches direct iteration: Seahorse Valley at 1e-6, 1e-12
     for (double scale : {1e-6, 1e-12, 1e-18}) {
         CAPTURE(scale);
         Viewport v;
-        v.center = {*parseDD(kSeahorseRe), *parseDD(kSeahorseIm)};
+        v.center = {*parseBig(kSeahorseRe), *parseBig(kSeahorseIm)};
         v.scale = scale;
         FractalParams p;
         p.maxIterations = autoIterations(v.scale);
@@ -211,7 +218,7 @@ TEST_CASE("perturbation matches direct iteration: Seahorse Valley at 1e-6, 1e-12
 TEST_CASE("perturbation matches direct iteration: Mandelbrot at 1e-25 (beyond double precision)") {
     FractalParams p;
     Viewport v;
-    v.center = {*parseDD(kSeahorseRe), *parseDD(kSeahorseIm)};
+    v.center = {*parseBig(kSeahorseRe), *parseBig(kSeahorseIm)};
     v.scale = 1e-25;
     p.maxIterations = autoIterations(v.scale);
     const auto c = compare(v, p, 32, 18);
@@ -288,8 +295,8 @@ TEST_CASE("rebasing keeps renders correct even with a poor reference") {
         }
     REQUIRE(shortest < static_cast<size_t>(p.maxIterations) / 2);
 
-    const double with = agreement(renderSmoothIterations(v, p, worst, w, h, Precision::Float, true), truth, 1e-2);
-    const double without = agreement(renderSmoothIterations(v, p, worst, w, h, Precision::Float, false), truth, 1e-2);
+    const double with = agreement(renderSmoothIterations(v, p, worst, w, h, Precision::Float, PerturbOptions{true, false}), truth, 1e-2);
+    const double without = agreement(renderSmoothIterations(v, p, worst, w, h, Precision::Float, PerturbOptions{false, false}), truth, 1e-2);
     MESSAGE("reference escapes at " << shortest - 1 << ": with rebasing " << with << ", without " << without);
     CHECK(with > 0.9);
     CHECK(without < with - 0.3);

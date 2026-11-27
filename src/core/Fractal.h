@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace dz {
 
@@ -14,11 +15,25 @@ namespace dz {
 constexpr double kBailoutRadius = 256.0;
 constexpr double kBailout2 = kBailoutRadius * kBailoutRadius;
 
+// A minibrot (a small copy of the Mandelbrot set) given by its nucleus, the
+// point whose orbit returns exactly to 0 every `period` iterations. When a
+// view is near one, its nucleus is the ideal perturbation reference: only one
+// period of orbit is needed, and with BLA (see Bla.h) the millions of
+// iterations near the minibrot cost only a few steps per period.
+struct Minibrot {
+    BigComplex nucleus;
+    int period = 0;
+};
+
 struct FractalParams {
     FractalType type = FractalType::Mandelbrot;
-    ddComplex juliaC{dd(-0.8), dd(0.156)};
+    BigComplex juliaC{BigFixed(-0.8), BigFixed(0.156)};
     int maxIterations = 500;
+    std::optional<Minibrot> minibrot;  // Mandelbrot only: use this nucleus as the reference
 };
+
+// Highest iteration count accepted anywhere (BLA makes millions practical).
+constexpr int kMaxIterations = 50000000;
 
 // Continuous iteration count for a point whose orbit first satisfied
 // |z_n|^2 = r2 > kBailout2 at iteration n:

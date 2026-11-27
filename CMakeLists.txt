@@ -35,6 +35,9 @@ endfunction()
 # ---------------------------------------------------------------------------
 add_library(deepzoom_core STATIC
     src/core/DoubleDouble.cpp
+    src/core/BigFixed.cpp
+    src/core/Bla.cpp
+    src/core/MinibrotFinder.cpp
     src/core/Viewport.cpp
     src/core/ReferenceOrbit.cpp
     src/core/CpuRenderer.cpp
@@ -93,6 +96,7 @@ add_executable(deepzoom
     src/app/CheckMode.cpp
     src/app/FrameWriter.cpp
     src/app/VideoEncoder.cpp
+    src/app/FindMinibrotMode.cpp
 )
 target_link_libraries(deepzoom PRIVATE deepzoom_gfx)
 deepzoom_compile_options(deepzoom)
@@ -110,6 +114,8 @@ if(DEEPZOOM_BUILD_TESTS)
     add_executable(deepzoom_tests
         tests/test_main.cpp
         tests/test_doubledouble.cpp
+        tests/test_bigfixed.cpp
+        tests/test_deep.cpp
         tests/test_viewport.cpp
         tests/test_smooth.cpp
         tests/test_perturbation.cpp

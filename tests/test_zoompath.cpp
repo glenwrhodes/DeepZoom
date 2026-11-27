@@ -26,7 +26,7 @@ ZoomPath example() {
     return r.path;
 }
 
-double ddDiff(const dd& a, const dd& b) { return std::abs((a - b).toDouble()); }
+double ddDiff(const BigFixed& a, const BigFixed& b) { return std::abs((a - b).toDouble()); }
 }  // namespace
 
 TEST_CASE("parse a path") {
@@ -40,7 +40,7 @@ TEST_CASE("parse a path") {
     CHECK(p.keys[0].iterations == 0);  // auto
     CHECK(p.duration() == 30.0);
     // Centre keeps full precision.
-    CHECK(ddDiff(p.keys[2].center.re, *parseDD("-0.743643887037158704752191506114774")) == 0.0);
+    CHECK(ddDiff(p.keys[2].center.re, *parseBig("-0.743643887037158704752191506114774")) == 0.0);
 }
 
 TEST_CASE("parse errors name the line") {
@@ -67,19 +67,19 @@ TEST_CASE("parse errors name the line") {
 TEST_CASE("serialize and parse round trip") {
     ZoomPath p = example();
     p.type = FractalType::Julia;
-    p.juliaC = {*parseDD("-0.8"), *parseDD("0.156")};
+    p.juliaC = {*parseBig("-0.8"), *parseBig("0.156")};
     const auto r = parseZoomPath(p.serialize());
     REQUIRE(r.ok);
     REQUIRE(r.path.keys.size() == p.keys.size());
     CHECK(r.path.type == FractalType::Julia);
-    CHECK(ddDiff(r.path.juliaC.im, p.juliaC.im) < 1e-32);
+    CHECK(ddDiff(r.path.juliaC.im, p.juliaC.im) < 1e-45);
     CHECK(r.path.paletteIndex == p.paletteIndex);
     for (size_t i = 0; i < p.keys.size(); ++i) {
         CHECK(r.path.keys[i].time == p.keys[i].time);
         CHECK(r.path.keys[i].scale == p.keys[i].scale);
         CHECK(r.path.keys[i].iterations == p.keys[i].iterations);
-        CHECK(ddDiff(r.path.keys[i].center.re, p.keys[i].center.re) < 1e-32);
-        CHECK(ddDiff(r.path.keys[i].center.im, p.keys[i].center.im) < 1e-32);
+        CHECK(ddDiff(r.path.keys[i].center.re, p.keys[i].center.re) < 1e-45);
+        CHECK(ddDiff(r.path.keys[i].center.im, p.keys[i].center.im) < 1e-45);
     }
 }
 

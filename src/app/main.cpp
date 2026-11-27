@@ -76,6 +76,7 @@ int main(int argc, char** argv) {
             case Mode::Check: return runCheck(o);
             case Mode::Render: return runRender(o);
             case Mode::Still: return runStill(o);
+            case Mode::FindMinibrot: return runFindMinibrot(o);
             case Mode::Interactive:
             case Mode::UiTest: return runInteractive(o);
         }
