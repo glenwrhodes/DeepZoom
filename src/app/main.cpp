@@ -69,7 +69,10 @@ int main(int argc, char** argv) {
     try {
         switch (o.mode) {
             case Mode::Help: std::printf("%s", usageText().c_str()); return 0;
-            case Mode::Version: std::printf("Deep Zoom %s\n%s\n", DEEPZOOM_VERSION, kCopyright); return 0;
+            case Mode::Version:
+                std::printf("Deep Zoom %s%s%s%s\n%s\n", DEEPZOOM_VERSION, DEEPZOOM_BUILD_LABEL[0] ? " (" : "",
+                            DEEPZOOM_BUILD_LABEL, DEEPZOOM_BUILD_LABEL[0] ? ")" : "", kCopyright);
+                return 0;
             case Mode::Check: return runCheck(o);
             case Mode::Render: return runRender(o);
             case Mode::Still: return runStill(o);

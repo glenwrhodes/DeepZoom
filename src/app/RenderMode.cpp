@@ -1,4 +1,5 @@
-// Deep Zoom - off-screen rendering: --still (one PNG) and --render (a zoom path to PNG frames).
+// Deep Zoom - off-screen rendering: --still (one PNG) and --render (a zoom path to
+// PNG frames and/or an MP4 video via ffmpeg).
 // Copyright (c) 2026 Tiny Moosh Games Inc. All rights reserved.
 //
 // Frames are drawn into an off-screen framebuffer of a hidden OpenGL context
@@ -6,6 +7,7 @@
 // is ever shown.
 #include "app/AppCommon.h"
 #include "app/FrameWriter.h"
+#include "app/VideoEncoder.h"
 #include "core/ImageIO.h"
 #include "gfx/FractalRenderer.h"
 
@@ -111,21 +113,57 @@ int runRender(const Options& o) {
         return 1;
     }
 
+    // ffmpeg first: a missing encoder should fail before any rendering.
+    const bool toVideo = !o.videoFile.empty();
+    const bool toPngs = !o.outDir.empty();
+    std::string ffmpeg;
+    if (toVideo) {
+        ffmpeg = findOnPath("ffmpeg");
+        if (ffmpeg.empty()) {
+            std::fprintf(stderr,
+                         "deepzoom: --video needs ffmpeg, and ffmpeg was not found on PATH.\n"
+                         "  Install it (https://ffmpeg.org/download.html) and put the folder holding ffmpeg.exe on PATH,\n"
+                         "  or render PNG frames with --out DIR and encode them yourself.\n");
+            return 1;
+        }
+    }
+
     std::error_code ec;
-    std::filesystem::create_directories(o.outDir, ec);
-    if (ec) {
-        std::fprintf(stderr, "deepzoom: cannot create %s: %s\n", o.outDir.c_str(), ec.message().c_str());
-        return 1;
+    if (toPngs) {
+        std::filesystem::create_directories(o.outDir, ec);
+        if (ec) {
+            std::fprintf(stderr, "deepzoom: cannot create %s: %s\n", o.outDir.c_str(), ec.message().c_str());
+            return 1;
+        }
+    }
+    if (toVideo) {
+        const auto parent = std::filesystem::path(o.videoFile).parent_path();
+        if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            std::fprintf(stderr, "deepzoom: cannot create %s: %s\n", parent.string().c_str(), ec.message().c_str());
+            return 1;
+        }
     }
 
     OffscreenGpu g;
     if (!startGpu(o, g)) return 1;
     const int maxIter = g.renderer.maxSupportedIterations();
     if (!o.quiet) {
+        std::string dest = toPngs ? "PNG frames in " + o.outDir : "";
+        if (toVideo) dest += std::string(toPngs ? " and " : "") + "video " + o.videoFile + " (ffmpeg: " + ffmpeg + ")";
         std::printf("Rendering %s: %.1f s at %g fps -> frames %d..%d of %d, %dx%d, %dx%d supersampling, into %s\n",
                     o.pathFile.c_str(), path.duration(), o.fps, first, last, total, o.width, o.height, o.ssaa, o.ssaa,
-                    o.outDir.c_str());
+                    dest.c_str());
         std::fflush(stdout);
+    }
+
+    VideoEncoder video;
+    if (toVideo) {
+        std::string error;
+        if (!video.start(ffmpeg, o.videoFile, o.width, o.height, o.fps, error)) {
+            std::fprintf(stderr, "deepzoom: %s\n", error.c_str());
+            return 1;
+        }
     }
 
     const int sw = o.width * o.ssaa, sh = o.height * o.ssaa;
@@ -137,12 +175,13 @@ int runRender(const Options& o) {
     auto referenceFor = [&](const Scene& s) { return buildReference(s.view, s.params, sw, sh); };
 
     const unsigned hw = std::max(2u, std::thread::hardware_concurrency());
-    FrameWriter writer(static_cast<int>(std::min(6u, hw / 2)), 12);
+    FrameWriter writer(toPngs ? static_cast<int>(std::min(6u, hw / 2)) : 0, 12);
     const auto t0 = Clock::now();
     auto lastReport = t0;
 
     // The CPU builds the next frame's reference orbit while the GPU draws
-    // this one, and PNG encoding runs on background threads.
+    // this one; PNG encoding and the pipe into ffmpeg run on background threads.
+    bool encoderFailed = false;
     Scene scene = sceneAt(first);
     std::future<Reference> nextRef = std::async(std::launch::async, referenceFor, scene);
     for (int f = first; f <= last; ++f) {
@@ -153,7 +192,13 @@ int runRender(const Options& o) {
             nextRef = std::async(std::launch::async, referenceFor, nextScene);
         }
         auto img = g.renderer.renderImage(scene.view, scene.params, ref, scene.color, o.width, o.height, o.ssaa);
-        writer.push(frameFileName(o.outDir, f), o.width, o.height, std::move(img));
+        if (toPngs && toVideo) writer.push(frameFileName(o.outDir, f), o.width, o.height, img);
+        else if (toPngs) writer.push(frameFileName(o.outDir, f), o.width, o.height, std::move(img));
+        if (toVideo && !video.push(std::move(img))) {
+            encoderFailed = true;  // ffmpeg stopped reading; finish() reports why
+            if (f < last) nextRef.wait();
+            break;
+        }
 
         const int done = f - first + 1;
         if (!o.quiet && (secondsSince(lastReport) > 2.0 || f == last)) {
@@ -167,19 +212,30 @@ int runRender(const Options& o) {
         }
         scene = nextScene;
     }
-    const bool ok = writer.finish();
-    if (!ok) {
-        std::fprintf(stderr, "deepzoom: %s\n", writer.firstError().c_str());
-        return 1;
+    bool ok = writer.finish();
+    if (!ok) std::fprintf(stderr, "deepzoom: %s\n", writer.firstError().c_str());
+    if (toVideo) {
+        std::string error;
+        if (!video.finish(error) || encoderFailed) {
+            std::fprintf(stderr, "deepzoom: %s\n", error.empty() ? "ffmpeg stopped early" : error.c_str());
+            ok = false;
+        }
     }
+    if (!ok) return 1;
+
     if (!o.quiet) {
-        std::printf("Done: %d frames in %s.\n", last - first + 1, formatDuration(secondsSince(t0)).c_str());
-        std::string pattern = frameFileName(o.outDir, 0);
-        pattern.replace(pattern.rfind("00000"), 5, "%05d");
-        std::printf("To make a video:  ffmpeg -framerate %g -start_number %d -i \"%s\" -c:v libx264 -pix_fmt yuv420p -crf 16 zoom.mp4\n",
-                    o.fps, first, pattern.c_str());
+        const int frames = last - first + 1;
+        std::printf("Done: %d frames in %s.\n", frames, formatDuration(secondsSince(t0)).c_str());
+        if (toVideo) {
+            std::printf("Wrote %s: %.1f s of H.264 video at %g fps (%.1f MB)\n", o.videoFile.c_str(), frames / o.fps,
+                        o.fps, static_cast<double>(std::filesystem::file_size(o.videoFile, ec)) / (1024.0 * 1024.0));
+        } else {
+            std::string pattern = frameFileName(o.outDir, 0);
+            pattern.replace(pattern.rfind("00000"), 5, "%05d");
+            std::printf("To make a video, add --video zoom.mp4, or run:\n  ffmpeg -framerate %g -start_number %d -i \"%s\" -c:v libx264 -pix_fmt yuv420p -crf 16 zoom.mp4\n",
+                        o.fps, first, pattern.c_str());
+        }
     }
     return 0;
 }
-
 }  // namespace dz

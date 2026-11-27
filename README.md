@@ -1,11 +1,32 @@
 # Deep Zoom
 
 A Mandelbrot and Julia set explorer with smooth colour gradients, deep zoom
-far past the limits of double precision, and video export to PNG frames.
+far past the limits of double precision, and video export to MP4 or PNG frames.
+
+**[Download for Windows (latest release)](https://github.com/glenwrhodes/DeepZoom/releases/latest)**:
+a zip with `deepzoom.exe`, the example zoom paths and this README. Windows 10
+or 11, 64-bit, and a graphics card or chip with OpenGL 3.3. No installer and
+no runtime to install: unzip and run.
+
+[![Build and release](https://github.com/glenwrhodes/DeepZoom/actions/workflows/build.yml/badge.svg)](https://github.com/glenwrhodes/DeepZoom/actions/workflows/build.yml)
 
 C++20, OpenGL 3.3, GLFW, CMake.
 
 © 2026 Tiny Moosh Games Inc. All rights reserved.
+
+## Download and run
+
+1. Download `DeepZoom-windows.zip` from the
+   [latest release](https://github.com/glenwrhodes/DeepZoom/releases/latest)
+   and unzip it.
+2. Double-click `deepzoom.exe` in the `DeepZoom` folder to open the explorer
+   window, or run it from a terminal for the off-screen modes below.
+
+The exe is not code-signed, so Windows SmartScreen may say "Windows protected
+your PC" the first time. Choose **More info**, then **Run anyway**.
+
+Every push to `main` is built on a clean Windows machine by GitHub Actions. It
+is tested there, published as a new release, and becomes the latest download.
 
 ## What it does
 
@@ -16,8 +37,9 @@ C++20, OpenGL 3.3, GLFW, CMake.
   `fire`, `ice`, `electric`, `grey`.
 - **Deep zoom, to a view about 1e-27 high** (a magnification of about 10^27).
   Plain doubles turn into blocks at around 10^13.
-- **Zoom paths and frame export.** Record keyframes in the window, or write a
-  path file, then render it to numbered PNG frames off screen.
+- **Zoom paths and video export.** Record keyframes in the window, or write a
+  path file. Then render it off screen, straight to an H.264 MP4 through ffmpeg
+  or to numbered PNG frames.
 - **Three ways to run without showing a window:** `--render`, `--still`
   and `--check`.
 
@@ -56,12 +78,16 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 The program is `build/bin/Release/deepzoom.exe`. The example paths are copied
-next to it.
+next to it. The C++ runtime is linked statically, so the exe needs no Visual
+C++ Redistributable. `pwsh tools/package.ps1` packs `dist/DeepZoom-windows.zip`.
+`pwsh tools/verify_package.ps1 -Zip dist/DeepZoom-windows.zip` unzips it into
+an empty folder and runs the packed exe, the same way CI does.
 
 ## Running
 
 ```
 deepzoom                                   interactive window
+deepzoom --render paths/seahorse_40s.dzpath --video zoom.mp4 --size 1280x720 --fps 30 --ssaa 2
 deepzoom --render paths/seahorse_40s.dzpath --out frames --size 1280x720 --fps 30 --ssaa 2
 deepzoom --still out.png --re -0.7436438870371587047521915061147 --im 0.1318259042053119704931320563851 --scale 1e-20
 deepzoom --still out.png --path paths/seahorse_40s.dzpath --at 30
@@ -85,6 +111,20 @@ framebuffer and read back directly, and nothing is captured from the screen.
 
 ### Making the video
 
+Straight to MP4 (needs [ffmpeg](https://ffmpeg.org/download.html) on PATH):
+
+```
+deepzoom --render paths/seahorse_40s.dzpath --video zoom.mp4 --size 1280x720 --fps 30 --ssaa 2
+```
+
+The frames are piped straight into ffmpeg as raw pixels, with no files in
+between. The result is H.264 (libx264, CRF 16, `yuv420p`, `+faststart`), which
+plays anywhere. The width and height must be even. Without ffmpeg on PATH,
+`--video` stops at once with a message saying so. Add `--out DIR` to keep the
+PNG frames as well.
+
+PNG frames only, to encode yourself:
+
 ```
 deepzoom --render paths/seahorse_40s.dzpath --out frames --size 1280x720 --fps 30 --ssaa 2
 ffmpeg -framerate 30 -i frames/frame_%05d.png -c:v libx264 -pix_fmt yuv420p -crf 16 zoom.mp4
@@ -96,7 +136,7 @@ development laptop:
 
 | GPU | `--ssaa 2` (2x2 supersampling) | `--ssaa 1` |
 | --- | --- | --- |
-| NVIDIA RTX 4090 Laptop | about 3.5 minutes | under 2 minutes |
+| NVIDIA RTX 4090 Laptop | about 3.5 minutes (`--video`: 3 min 11 s, a 310 MB MP4) | under 2 minutes |
 | Intel Iris Xe (`--gpu integrated`) | about 35 minutes (estimate from sampled frames) | about 10 minutes (estimate) |
 
 The deepest frames cost the most (about 70,000 iterations). The CPU computes
@@ -173,6 +213,14 @@ of this.
   - checks the colour pass
 - `deepzoom --ui-test` (also a CTest test) drives the window's controls in a
   hidden window and saves screenshots.
+- More CTest tests:
+  - `--check --no-gpu`
+  - `--video` with no ffmpeg on PATH, which must fail with a clear message
+  - when ffmpeg is installed, a real 2-second MP4
+- The GPU tests can be turned off with `-DDEEPZOOM_GPU_TESTS=OFF`. CI does
+  this because GitHub's Windows runners have no usable GPU. CI runs the unit
+  tests, `--check --no-gpu` and the GPU-free CTest tests, then checks the
+  packed zip from an empty folder (`.github/workflows/build.yml`).
 
 Deep views can't be compared pixel by pixel. Near the set, moving a point by a
 millionth of a pixel can change its escape time by hundreds of iterations. So

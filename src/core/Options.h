@@ -20,6 +20,7 @@ struct Options {
     std::string pathFile;  // --path (interactive: load/save; render/still: input)
     std::string outDir;    // --render ... --out DIR, or --ui-test DIR
     std::string outFile;   // --still FILE
+    std::string videoFile; // --render ... --video FILE.mp4
 
     int width = 1280;
     int height = 720;

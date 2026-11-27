@@ -42,6 +42,25 @@ TEST_CASE("render mode") {
     CHECK(open.options.lastFrame == -1);
 }
 
+TEST_CASE("render straight to video") {
+    auto r = parse({"--render", "a.dzpath", "--video", "zoom.mp4"});
+    REQUIRE(r.ok);
+    CHECK(r.options.mode == Mode::Render);
+    CHECK(r.options.videoFile == "zoom.mp4");
+    CHECK(r.options.outDir.empty());  // PNG frames are optional with --video
+
+    r = parse({"--render", "a.dzpath", "--video", "zoom.mp4", "--out", "frames"});
+    REQUIRE(r.ok);
+    CHECK(r.options.outDir == "frames");  // both
+
+    CHECK_FALSE(parse({"--video", "zoom.mp4"}).ok);                                       // needs --render
+    CHECK_FALSE(parse({"--render", "a", "--video"}).ok);                                  // needs a file
+    CHECK_FALSE(parse({"--render", "a", "--video", "z.mp4", "--size", "641x360"}).ok);    // odd width
+    const auto neither = parse({"--render", "a"});
+    CHECK_FALSE(neither.ok);
+    CHECK(neither.error.find("--video") != std::string::npos);
+}
+
 TEST_CASE("still and view options") {
     const auto r = parse({"--still", "out.png", "--re", "-0.7436438870371587047521915061147", "--im", "0.13",
                           "--scale", "1e-20", "--julia", "-0.8,0.156", "--iterations", "5000", "--palette", "ice",

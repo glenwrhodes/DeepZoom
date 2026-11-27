@@ -9,6 +9,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DEEPZOOM_BUILD_TESTS "Build the unit tests" ON)
+option(DEEPZOOM_GPU_TESTS "Register tests that need an OpenGL 3.3 GPU (off on CI runners)" ON)
+set(DEEPZOOM_BUILD_LABEL "" CACHE STRING "Shown by --version, e.g. the CI build number")
+
+# Link the C/C++ runtime statically (also into GLFW and doctest, fetched
+# below), so the released exe runs on PCs without the VC++ Redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(cmake/Deps.cmake)
 
@@ -40,7 +46,8 @@ add_library(deepzoom_core STATIC
 target_include_directories(deepzoom_core PUBLIC src)
 target_include_directories(deepzoom_core SYSTEM PRIVATE third_party/stb)
 target_compile_definitions(deepzoom_core PUBLIC
-    DEEPZOOM_VERSION="${PROJECT_VERSION}")
+    DEEPZOOM_VERSION="${PROJECT_VERSION}"
+    DEEPZOOM_BUILD_LABEL="${DEEPZOOM_BUILD_LABEL}")
 deepzoom_compile_options(deepzoom_core)
 
 # ---------------------------------------------------------------------------
@@ -85,6 +92,7 @@ add_executable(deepzoom
     src/app/RenderMode.cpp
     src/app/CheckMode.cpp
     src/app/FrameWriter.cpp
+    src/app/VideoEncoder.cpp
 )
 target_link_libraries(deepzoom PRIVATE deepzoom_gfx)
 deepzoom_compile_options(deepzoom)
@@ -118,11 +126,32 @@ if(DEEPZOOM_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
     add_test(NAME unit_tests COMMAND deepzoom_tests)
-    # The app's own self-check: CPU tests plus a GPU render compared against
-    # the CPU reference, all without showing a window.
-    add_test(NAME app_check COMMAND deepzoom --check
-             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-    # The interactive controls, driven by a script in a hidden window.
-    add_test(NAME app_ui_test COMMAND deepzoom --ui-test ${CMAKE_BINARY_DIR}/ui-test
-             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    # Self-check without the GPU part (works on machines with no GPU).
+    add_test(NAME app_check_cpu COMMAND deepzoom --check --no-gpu)
+    set_tests_properties(app_check_cpu PROPERTIES PASS_REGULAR_EXPRESSION "CHECK PASSED")
+    # --video with no ffmpeg on PATH must stop with a clear message, before any GPU work.
+    add_test(NAME app_video_without_ffmpeg
+             COMMAND deepzoom --render ${CMAKE_CURRENT_SOURCE_DIR}/paths/julia_spiral_20s.dzpath
+                     --video ${CMAKE_BINARY_DIR}/no-ffmpeg.mp4)
+    set_tests_properties(app_video_without_ffmpeg PROPERTIES
+        ENVIRONMENT "PATH="
+        PASS_REGULAR_EXPRESSION "--video needs ffmpeg, and ffmpeg was not found on PATH")
+
+    if(DEEPZOOM_GPU_TESTS)
+        # The app's own self-check: CPU tests plus a GPU render compared against
+        # the CPU reference, all without showing a window.
+        add_test(NAME app_check COMMAND deepzoom --check
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        # The interactive controls, driven by a script in a hidden window.
+        add_test(NAME app_ui_test COMMAND deepzoom --ui-test ${CMAKE_BINARY_DIR}/ui-test
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        # A real (short) video through ffmpeg, when ffmpeg is installed.
+        find_program(FFMPEG_EXECUTABLE ffmpeg)
+        if(FFMPEG_EXECUTABLE)
+            add_test(NAME app_video
+                     COMMAND deepzoom --render ${CMAKE_CURRENT_SOURCE_DIR}/paths/julia_spiral_20s.dzpath
+                             --video ${CMAKE_BINARY_DIR}/video-test/julia.mp4 --frames 0..59 --size 320x180)
+            set_tests_properties(app_video PROPERTIES PASS_REGULAR_EXPRESSION "Wrote .*julia.mp4: 2.0 s of H.264 video")
+        endif()
     endif()
+endif()

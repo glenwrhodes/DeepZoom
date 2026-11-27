@@ -32,6 +32,9 @@ std::string usageText() {
         "  deepzoom [view options] [--path FILE]     interactive window\n"
         "  deepzoom --render FILE --out DIR [--size WxH] [--fps N] [--ssaa N] [--frames A..B]\n"
         "                                            render a zoom path to PNG frames (no window shown)\n"
+        "  deepzoom --render FILE --video OUT.mp4 [same options]\n"
+        "                                            render a zoom path straight to an H.264 video\n"
+        "                                            (needs ffmpeg on PATH; add --out DIR to keep PNGs too)\n"
         "  deepzoom --still OUT.png [view options | --path FILE --at SECONDS] [--size WxH] [--ssaa N]\n"
         "                                            render one image (no window shown)\n"
         "  deepzoom --check [--no-gpu]               self-test without showing a window, then exit\n"
@@ -106,6 +109,9 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
         } else if (a == "--out") {
             if (!next(v)) return fail("--out needs a directory");
             o.outDir = v;
+        } else if (a == "--video") {
+            if (!next(v)) return fail("--video needs an output file, e.g. zoom.mp4");
+            o.videoFile = v;
         } else if (a == "--path") {
             if (!next(v)) return fail("--path needs a file");
             o.pathFile = v;
@@ -192,7 +198,11 @@ OptionsResult parseOptions(const std::vector<std::string>& rawArgs) {
         }
     }
 
-    if (o.mode == Mode::Render && o.outDir.empty()) return fail("--render needs --out DIR");
+    if (o.mode == Mode::Render && o.outDir.empty() && o.videoFile.empty())
+        return fail("--render needs --out DIR (PNG frames) or --video FILE.mp4, or both");
+    if (!o.videoFile.empty() && o.mode != Mode::Render) return fail("--video goes with --render PATHFILE");
+    if (!o.videoFile.empty() && (o.width % 2 != 0 || o.height % 2 != 0))
+        return fail("--video needs an even width and height (H.264 video), e.g. --size 1280x720");
     if (o.atTime && o.pathFile.empty()) return fail("--at needs --path");
     r.ok = true;
     return r;

@@ -1,0 +1,80 @@
+name: Build and release
+
+# On every push to main: build on a clean Windows runner, run the tests that
+# need no GPU (runners have none), pack the zip, prove the zip works on its
+# own, then publish it as a GitHub release anyone can download.
+# Pull requests run everything except the release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # create the release and attach the zip
+
+concurrency:
+  group: build-and-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build, test and release (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (GPU tests off; GLFW and doctest are fetched here)
+        run: cmake -S . -B build -A x64 -DDEEPZOOM_GPU_TESTS=OFF "-DDEEPZOOM_BUILD_LABEL=build ${{ github.run_number }}"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Unit tests
+        run: ./build/bin/Release/deepzoom_tests.exe
+
+      - name: Self-check without the GPU
+        run: ./build/bin/Release/deepzoom.exe --check --no-gpu
+
+      - name: Other GPU-free tests (missing ffmpeg message)
+        run: ctest --test-dir build -C Release --output-on-failure -E unit_tests
+
+      - name: Pack the zip
+        shell: pwsh
+        run: ./tools/package.ps1
+
+      - name: Unzip into an empty folder and run the packed exe
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/verify_package.ps1 -Zip dist/DeepZoom-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeepZoom-windows
+          path: dist/DeepZoom-windows.zip
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          notes="Windows 10 or 11, 64-bit, with a graphics card or chip that supports OpenGL 3.3.
+
+          Download DeepZoom-windows.zip, unzip it, and run deepzoom.exe in the DeepZoom folder. Double-click it for the explorer window, or use it from a terminal to render zoom paths to PNG frames or straight to MP4 (--video, needs ffmpeg on PATH). See README.md in the zip.
+
+          The exe is not code-signed, so Windows SmartScreen may warn the first time: choose More info, then Run anyway.
+
+          Built and tested automatically from commit ${GITHUB_SHA}."
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --target "$GITHUB_SHA" \
+              --title "Deep Zoom build ${GITHUB_RUN_NUMBER}" \
+              --notes "$notes" \
+              --latest
+          fi
+          gh release upload "$tag" dist/DeepZoom-windows.zip --clobber
